@@ -165,9 +165,11 @@ var LOGOS={"Candeias":"candeias.png","Risqué":"risque.png","Teiú":"teiu.png","
 var FEAT=['1217','1268','1129','1356','1316','1351','1197','1236','1312','1149','1213','1260'];
 function card(p,i){
   var msg=encodeURIComponent('Olá! Quero o produto '+p.n+(p.m?' - '+p.m:'')+' (cód. '+p.c+')');
+  var lk='produto.html?c='+encodeURIComponent(p.c);
   var im=p.f?'<img src="img/p/'+esc(p.c)+'.jpg" alt="'+esc(p.n)+'" loading="lazy" decoding="async" width="300" height="300">':'<span class="nf" aria-hidden="true">&#129524;</span>';
-  return '<article class="p" style="--i:'+i+'"><div class="im">'+im+'</div><div class="bd"><h3>'+esc(p.n)+'</h3><small>'+esc(p.m)+' &middot; '+esc(p.e)+'</small>'+
-    '<a class="btn sm" href="'+WA+msg+'" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#wa"/></svg>Pedir no WhatsApp</a></div></article>';
+  return '<article class="p" style="--i:'+i+'"><a class="im" href="'+lk+'" tabindex="-1" aria-hidden="true">'+im+'</a><div class="bd"><h3><a href="'+lk+'">'+esc(p.n)+'</a></h3><small>'+esc(p.m)+' &middot; '+esc(p.e)+'</small>'+
+    precoHtml(p.c)+addHtml(p)+
+    '<a class="wa2" href="'+WA+msg+'" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#wa"/></svg>Pedir no WhatsApp</a></div></article>';
 }
 function imgsLoaded(){
   Array.prototype.forEach.call(document.querySelectorAll('#grid img:not(.ld),#fgrid img:not(.ld)'),function(im){
@@ -309,6 +311,161 @@ function buildBrands(){
   fill(tr,row1,80);
   var t2=$('track2'); if(t2)fill(t2,row2,68);
 }
+
+/* ---------- pedido pelo site (lote 7): preço de varejo do sistema + lista de pedido ---------- */
+var FN='https://mhwilrexiplamaziufmm.supabase.co/functions/v1/site';
+var PRECOS=null, LS='hgv_pedido';
+function brl(v){return 'R$ '+Number(v).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function precoHtml(c){
+  var x=PRECOS&&PRECOS[c];
+  return '<div class="pr" data-pc="'+esc(c)+'">'+(x&&x[0]!=null?'<b>'+brl(x[0])+'</b>':'')+'</div>';
+}
+function addHtml(p){
+  return '<button type="button" class="btn sm navy add" data-add="'+esc(p.c)+'"'+(PRECOS&&PRECOS[p.c]?'':' hidden')+'>+ Adicionar</button>';
+}
+function lerLista(){try{var l=JSON.parse(localStorage.getItem(LS)||'[]');return Array.isArray(l)?l.filter(function(x){return x&&x.c&&x.q>0;}):[];}catch(e){return [];}}
+function gravarLista(l){try{localStorage.setItem(LS,JSON.stringify(l));}catch(e){}desenharFab();}
+function prodDe(c){var P=window.PRODUTOS||all||[];for(var i=0;i<P.length;i++)if(P[i].c===c)return P[i];return null;}
+function atualizaPrecos(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-pc]'),function(el){el.outerHTML=precoHtml(el.getAttribute('data-pc'));});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-add]'),function(b){b.hidden=!(PRECOS&&PRECOS[b.getAttribute('data-add')]);});
+  if(window.__prodLD)window.__prodLD();
+  if(pedAberto)desenharPed();
+}
+function carregaPrecos(){
+  fetch(FN+'?f=precos').then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){PRECOS=d.itens||{};atualizaPrecos();}).catch(function(){});
+}
+function toast(t){
+  var el=$('toast'); if(!el){el=document.createElement('div');el.id='toast';el.className='toast';el.setAttribute('role','status');document.body.appendChild(el);}
+  el.textContent=t; el.classList.add('on'); clearTimeout(el._t); el._t=setTimeout(function(){el.classList.remove('on');},2200);
+}
+function adicionar(c,q){
+  var p=prodDe(c); if(!p)return;
+  var l=lerLista(), x=l.filter(function(i){return i.c===c;})[0];
+  if(x)x.q=Math.min(99999,x.q+(q||1)); else l.push({c:c,n:p.n,m:p.m||'',q:q||1});
+  gravarLista(l); toast('✓ '+p.n+' no pedido');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-add]');
+  if(b){e.preventDefault();var qi=$('pqtd');adicionar(b.getAttribute('data-add'),b.hasAttribute('data-qtd')&&qi?Math.max(1,Math.min(99999,parseInt(qi.value,10)||1)):1);}
+});
+function desenharFab(){
+  var l=lerLista(), n=l.length, f=$('pfab');
+  if(!f){f=document.createElement('button');f.type='button';f.id='pfab';f.className='pfab';f.addEventListener('click',abrirPed);document.body.appendChild(f);}
+  f.hidden=!n; f.innerHTML='<span aria-hidden="true">🧾</span> Meu pedido <b>'+n+'</b>';
+  f.setAttribute('aria-label','Abrir meu pedido, '+n+(n===1?' item':' itens'));
+}
+var pedAberto=false, enviado=null;
+function abrirPed(){
+  var d=$('ped');
+  if(!d){
+    d=document.createElement('div');d.id='ped';d.className='ped';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','pedT');
+    d.innerHTML='<div class="ped-fundo" data-fecha></div><div class="ped-box"><div class="ped-cab"><h2 id="pedT">Meu pedido</h2><button type="button" class="ped-x" data-fecha aria-label="Fechar">&times;</button></div><div id="pedC"></div></div>';
+    document.body.appendChild(d);
+    d.addEventListener('click',function(e){if(e.target.closest('[data-fecha]'))fecharPed();});
+    d.addEventListener('keydown',function(e){if(e.key==='Escape')fecharPed();});
+  }
+  enviado=null; pedAberto=true; d.classList.add('on'); document.body.classList.add('sem-rolar');
+  if(!PRECOS)carregaPrecos();
+  desenharPed(); setTimeout(function(){var x=d.querySelector('.ped-x');if(x)x.focus();},50);
+}
+function fecharPed(){var d=$('ped');if(d)d.classList.remove('on');pedAberto=false;document.body.classList.remove('sem-rolar');var f=$('pfab');if(f&&!f.hidden)f.focus();}
+function desenharPed(){
+  var c=$('pedC'); if(!c)return;
+  if(enviado){
+    c.innerHTML='<div class="ped-ok"><div class="ped-ok-i" aria-hidden="true">✓</div><h3>Pedido nº '+esc(enviado)+' recebido!</h3><p>Vamos conferir o estoque e mandar os valores, o frete e a forma de pagamento no seu WhatsApp, no horário comercial (seg a sex 8h–18h, sáb 8h–12h).</p><a class="btn" href="'+WA+encodeURIComponent('Olá! Fiz o pedido nº '+enviado+' pelo site.')+'" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#wa"/></svg>Falar agora no WhatsApp</a><button type="button" class="btn navy" data-fecha>Continuar no site</button></div>';
+    return;
+  }
+  var l=lerLista();
+  if(!l.length){c.innerHTML='<p class="empty">Seu pedido está vazio. Toque em <b>+ Adicionar ao pedido</b> nos produtos do <a href="catalogo.html">catálogo</a>.</p>';return;}
+  var tot=0, falta=false, comPreco=false;
+  var linhas=l.map(function(i,k){
+    var x=PRECOS&&PRECOS[i.c], v=x&&x[0]!=null?x[0]*i.q:0; tot+=v; if(x&&x[0]!=null)comPreco=true; if(PRECOS&&!x)falta=true;
+    return '<li><div class="pi-n"><b>'+esc(i.n)+'</b><small>'+esc(i.m)+(x?(x[0]!=null?' &middot; '+brl(x[0])+' un.':''):PRECOS?' &middot; <span class="pi-f">indisponível no site</span>':'')+(x&&x[0]!=null&&i.q>=6?'<span class="pi-a">6+ unidades: preço de atacado no orçamento</span>':'')+'</small></div>'+
+      '<div class="pi-q"><button type="button" data-m="'+k+'" aria-label="Menos uma unidade">−</button><input type="number" inputmode="numeric" min="1" max="99999" value="'+i.q+'" data-q="'+k+'" aria-label="Quantidade de '+esc(i.n)+'"><button type="button" data-p="'+k+'" aria-label="Mais uma unidade">+</button></div>'+
+      '<div class="pi-t">'+(x&&x[0]!=null?brl(v):'')+'</div><button type="button" class="pi-r" data-r="'+k+'" aria-label="Tirar '+esc(i.n)+' do pedido">&times;</button></li>';
+  }).join('');
+  c.innerHTML='<ul class="ped-l">'+linhas+'</ul>'+
+    (comPreco?'<div class="ped-tot"><span>Total no varejo</span><b>'+brl(tot)+'</b></div>':'')+
+    '<p class="ped-nota">Item com <b>6 unidades ou mais</b> sai com <b>preço de atacado</b>, mais barato. '+(comPreco?'O valor final':'Os valores')+', o frete e a forma de pagamento a gente confirma no seu WhatsApp antes de separar.</p>'+
+    (falta?'<p class="ped-erro">Tire os itens indisponíveis para enviar (ou peça esses pelo WhatsApp).</p>':'')+
+    '<form id="pedF" class="ped-f" novalidate><h3>Seus dados</h3>'+
+    '<label>Nome ou empresa *<input name="nome" required maxlength="120" autocomplete="name"></label>'+
+    '<label>WhatsApp com DDD *<input name="fone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(77) 9 9999-9999"></label>'+
+    '<div class="ped-2"><label>Cidade<input name="cidade" maxlength="80" autocomplete="address-level2" placeholder="Barreiras"></label><label>CPF ou CNPJ <small>(opcional)</small><input name="doc" inputmode="numeric" maxlength="20"></label></div>'+
+    '<label>E-mail <small>(opcional)</small><input name="email" type="email" maxlength="120" autocomplete="email"></label>'+
+    '<label>Recado <small>(opcional)</small><textarea name="obs" rows="2" maxlength="600" placeholder="Ex.: entregar à tarde, preciso para sexta…"></textarea></label>'+
+    '<label class="ped-hp" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>'+
+    '<p class="ped-lgpd">Usamos seus dados só para responder este pedido, como manda a LGPD. Não enviamos propaganda sem você pedir.</p>'+
+    '<p class="ped-erro" id="pedE" role="alert" hidden></p>'+
+    '<button class="btn ped-env" type="submit"'+(falta?' disabled':'')+'>Enviar pedido</button></form>';
+}
+function mexeQtd(k,q){var l=lerLista();if(!l[k])return;l[k].q=Math.max(1,Math.min(99999,q||1));gravarLista(l);desenharPed();}
+document.addEventListener('click',function(e){
+  if(!e.target.closest||!e.target.closest('#pedC'))return;
+  var b=e.target.closest('button'); if(!b)return;
+  var l=lerLista(), k;
+  if(b.hasAttribute('data-m')){k=+b.getAttribute('data-m');mexeQtd(k,l[k].q-1);}
+  else if(b.hasAttribute('data-p')){k=+b.getAttribute('data-p');mexeQtd(k,l[k].q+1);}
+  else if(b.hasAttribute('data-r')){k=+b.getAttribute('data-r');l.splice(k,1);gravarLista(l);desenharPed();}
+});
+document.addEventListener('change',function(e){if(e.target.hasAttribute&&e.target.hasAttribute('data-q'))mexeQtd(+e.target.getAttribute('data-q'),parseInt(e.target.value,10));});
+document.addEventListener('submit',function(e){
+  if(e.target.id!=='pedF')return;
+  e.preventDefault();
+  var f=e.target, er=$('pedE'), bt=f.querySelector('.ped-env'), v=function(n){return (f.elements[n].value||'').trim();};
+  var fone=v('fone').replace(/\D/g,''), doc=v('doc').replace(/\D/g,''), msg='';
+  if(v('nome').length<3)msg='Informe o seu nome.';
+  else if(fone.length<10||fone.length>13)msg='Informe um WhatsApp com DDD.';
+  else if(doc&&doc.length!==11&&doc.length!==14)msg='Confira o CPF ou CNPJ (ou deixe em branco).';
+  else if(v('email')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email')))msg='Confira o e-mail (ou deixe em branco).';
+  if(msg){er.textContent=msg;er.hidden=false;return;}
+  er.hidden=true; bt.disabled=true; bt.textContent='Enviando…';
+  var corpo={acao:'pedido',nome:v('nome'),fone:v('fone'),cidade:v('cidade'),doc:v('doc'),email:v('email'),obs:v('obs'),site:v('site'),itens:lerLista().map(function(i){return {c:i.c,q:i.q};})};
+  fetch(FN,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}).then(function(r){return r.json().catch(function(){return {};});}).then(function(d){
+    if(!d||!d.ok)throw new Error(d&&d.erro||'');
+    gravarLista([]); enviado=d.numero||'—'; desenharPed();
+  }).catch(function(x){
+    er.textContent='Não deu para enviar'+(x&&x.message?': '+x.message:' agora')+'. Se preferir, mande a lista no WhatsApp.'; er.hidden=false;
+    bt.disabled=false; bt.textContent='Enviar pedido';
+  });
+});
+
+/* ---------- pagina do produto (produto.html?c=codigo) ---------- */
+function buildProd(){
+  var box=$('prod'); if(!box)return;
+  var c=''; try{c=new URLSearchParams(location.search).get('c')||'';}catch(e){}
+  var p=prodDe(c);
+  if(!p){box.innerHTML='<p class="empty">Produto não encontrado. Veja o <a href="catalogo.html">catálogo completo</a>.</p>';return;}
+  var tit=p.n+(p.m&&norm(p.n).indexOf(norm(p.m))<0?' '+p.m:'');
+  document.title=tit+' | HIGIVARO Barreiras - BA';
+  var md=document.querySelector('meta[name=description]'); if(md)md.setAttribute('content',p.n+', marca '+p.m+'. '+p.k+'. Compre na HIGIVARO, distribuidora de produtos de limpeza em Barreiras - BA, com entrega na região.');
+  var cn=document.querySelector('link[rel=canonical]'); if(cn)cn.setAttribute('href','https://higivarooficial.github.io/produto.html?c='+encodeURIComponent(p.c));
+  var msg=encodeURIComponent('Olá! Quero o produto '+p.n+(p.m?' - '+p.m:'')+' (cód. '+p.c+')');
+  var rel=all.filter(function(x){return x.k===p.k&&x.c!==p.c&&x.f;}).slice(0,4);
+  box.innerHTML='<div class="migalha" role="navigation" aria-label="Caminho"><a href="catalogo.html">Catálogo</a> › <a href="catalogo.html?cat='+encodeURIComponent(p.k)+'">'+esc(p.k)+'</a></div>'+
+    '<div class="pd"><div class="pd-im">'+(p.f?'<img src="img/p/'+esc(p.c)+'.jpg" alt="'+esc(p.n)+'" width="600" height="600">':'<span class="nf" aria-hidden="true">&#129524;</span>')+'</div>'+
+    '<div class="pd-tx"><span class="eyebrow">'+esc(p.k)+'</span><h1>'+esc(p.n)+'</h1><p class="pd-m">Marca <b>'+esc(p.m)+'</b> &middot; '+esc(p.e)+' &middot; cód. '+esc(p.c)+'</p>'+
+    precoHtml(p.c)+'<p class="pd-at">Comprando <b>6 unidades ou mais</b> deste item, o preço é de atacado: confirmamos no orçamento.</p>'+
+    '<div class="pd-ac"><label class="pd-q">Quantidade<input id="pqtd" type="number" min="1" max="99999" value="1" inputmode="numeric"></label>'+
+    '<button type="button" class="btn navy add" data-add="'+esc(p.c)+'" data-qtd'+(PRECOS&&PRECOS[p.c]?'':' hidden')+'>+ Adicionar ao pedido</button></div>'+
+    '<a class="wa2" href="'+WA+msg+'" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#wa"/></svg>Tirar dúvida no WhatsApp</a>'+
+    '<ul class="pd-li"><li>Entrega em Barreiras e região; enviamos para toda a Bahia e o Brasil.</li><li>Atendemos casas, empresas e órgãos públicos (com nota fiscal).</li></ul></div></div>'+
+    (rel.length?'<h2 class="pd-rel">Mais em '+esc(p.k)+'</h2><div class="grid" id="fgrid">'+rel.map(card).join('')+'</div>':'');
+  box.addEventListener('load',function(e){if(e.target.tagName==='IMG')e.target.classList.add('ld');},true);
+  box.addEventListener('error',function(e){if(e.target.tagName==='IMG')e.target.classList.add('ld');},true);
+  imgsLoaded();
+  window.__prodLD=function(){
+    var x=PRECOS&&PRECOS[p.c], ld={'@context':'https://schema.org','@type':'Product',name:tit,sku:p.c,brand:{'@type':'Brand',name:p.m},category:p.k,
+      description:p.n+', marca '+p.m+' ('+String(p.e).toLowerCase()+'). '+p.k+'.',url:'https://higivarooficial.github.io/produto.html?c='+encodeURIComponent(p.c)};
+    if(p.f)ld.image='https://higivarooficial.github.io/img/p/'+encodeURIComponent(p.c)+'.jpg';
+    if(x&&x[0]!=null)ld.offers={'@type':'Offer',price:Number(x[0]).toFixed(2),priceCurrency:'BRL',availability:'https://schema.org/'+(x[1]?'InStock':'BackOrder'),itemCondition:'https://schema.org/NewCondition',
+      seller:{'@type':'Organization',name:'HIGIVARO'},url:ld.url};
+    var s=$('ldprod'); if(!s){s=document.createElement('script');s.type='application/ld+json';s.id='ldprod';document.head.appendChild(s);}
+    s.textContent=JSON.stringify(ld);
+  };
+  window.__prodLD();
+}
 function init(d){
   all=d; var c={};
   all.forEach(function(p){p._s=norm(p.n+' '+p.m+' '+p.k);c[p.k]=1;});
@@ -321,10 +478,12 @@ function init(d){
       if(qq)$q.value=qq;
     }catch(e){}
   }
-  buildCats(); buildBrands(); buildFeat();
+  buildCats(); buildBrands(); buildFeat(); buildProd();
   if($g)render();
 }
-if($g||$('cats')||$('fgrid')||$('track')){
+desenharFab();
+if($g||$('fgrid')||$('prod')||lerLista().length)carregaPrecos();
+if($g||$('cats')||$('fgrid')||$('track')||$('prod')){
   if(window.PRODUTOS&&window.PRODUTOS.length){init(window.PRODUTOS);}
   else{
     fetch('produtos.json').then(function(r){return r.json();}).then(init).catch(function(){
